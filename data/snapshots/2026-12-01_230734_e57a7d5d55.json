@@ -1,6 +1,6 @@
 {
   "build": {
-    "sha": "e57a7d5d55",
+    "sha": "test123",
     "branch": "main",
     "builtAt": "2026-12-01T20:04:33.816Z",
     "mode": "production",
@@ -125,7 +125,7 @@
     "sandbag": {
       "kind": "sandbag",
       "label": "Sandbag wall",
-      "maxIntegrity": "1400",
+     "maxIntegrity": "999",
       "heightM": "1.1",
       "seeThrough": "!0"
     },
