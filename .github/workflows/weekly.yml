@@ -1,14 +1,14 @@
 ---
 
-### Step 2: Create `.github/workflows/track.yml`
-Create or replace **`.github/workflows/track.yml`** in your repo so you get both **automatic weekly runs** AND a **manual "Run workflow" button with an optional snapshot label**:
+### Step 2: Verify `.github/workflows/track.yml`
+Make sure your **`.github/workflows/track.yml`** has `models: read` under `permissions:` and `GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}` under `env:`:
 
 ```yaml
 name: OpenZ Code Snapshot & Diff
 on:
   schedule:
-    - cron: '0 12 * * 0' # Automatic weekly check every Sunday at 12:00 UTC
-  workflow_dispatch:      # Manual trigger anytime from the Actions tab
+    - cron: '0 12 * * 0'
+  workflow_dispatch:
     inputs:
       label:
         description: 'Optional snapshot label (e.g. pre-patch, v0.3-test)'
@@ -17,6 +17,7 @@ on:
 
 permissions:
   contents: write
+  models: read
 
 jobs:
   snapshot:
@@ -26,7 +27,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Capture code snapshot & rebuild diff page
+      - name: Capture code snapshot & AI summary
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python tracker.py "${{ github.event.inputs.label }}"
       - name: Save snapshot & publish site
         run: |
