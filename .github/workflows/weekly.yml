@@ -24,6 +24,6 @@ jobs:
         run: |
           git config user.name "openz-code-tracker"
           git config user.email "bot@://github.com"
-          git add data/ docs/
+          git add data/ index.html
           git diff --staged --quiet || git commit -m "Update OpenZ code snapshot"
           git push
