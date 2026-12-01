@@ -16,7 +16,6 @@ def parse_code():
         raise RuntimeError("Could not find main bundle in index.html")
     main_js = fetch(BASE + m.group(1))
 
-    # Fetch all imported JS chunks
     chunks = {"main": main_js}
     for rel in sorted(set(re.findall(r'assets/[a-zA-Z0-9_.-]+\.js', main_js))):
         try:
@@ -26,7 +25,6 @@ def parse_code():
 
     all_js = "\n".join(chunks.values())
 
-    # 1. Build metadata & version
     build = {}
     bm = re.search(r'sha:"([^"]+)",branch:"([^"]+)",dirty:(!0|!1|true|false),builtAt:"([^"]+)",mode:"([^"]+)"', all_js)
     if bm:
@@ -36,7 +34,6 @@ def parse_code():
     build["chunkCount"] = len(chunks)
     build["totalBytes"] = sum(len(v) for v in chunks.values())
 
-    # 2. Extract structured game objects (weapons, vehicles, barricades, POIs, items)
     objects = {}
     for om in re.finditer(r'([a-z0-9_]{2,28}):\{([^{}]{10,500})\}', all_js):
         key, body = om.group(1), om.group(2)
@@ -51,15 +48,10 @@ def parse_code():
             if fields:
                 objects[key] = fields
 
-    # 3. Extract referenced assets & audio files in code
     assets = sorted(set(re.findall(r'[a-zA-Z0-9_./-]+\.(?:png|webp|mp3|wav|m4a)', all_js)))
-
-    # 4. Extract named routes & coordinates
     routes = {}
     for rm in re.finditer(r'"([a-z0-9-]+)":\{lengthM:(\d+),heading:(-?[\d.]+),waypoints:\[\[([-\d.]+),([-\d.]+)\]', all_js):
         routes[rm.group(1)] = {"lengthM": rm.group(2), "heading": rm.group(3), "start": f"{rm.group(4)}, {rm.group(5)}"}
-
-    # 5. Extract Socket.IO event names
     events = sorted(set(re.findall(r'"((?:admin|pvp|town|group|mission|vehicle|world|scene|revive|downed|afk|tm|faction):[a-z0-9:-]+)"', all_js)))
 
     return {
@@ -71,13 +63,70 @@ def parse_code():
         "events": events
     }
 
+def compute_diff_summary(old, new):
+    lines = []
+    if old.get("build", {}).get("sha") != new.get("build", {}).get("sha"):
+        lines.append(f"Build: {old.get('build',{}).get('version')} ({old.get('build',{}).get('sha')}) -> {new.get('build',{}).get('version')} ({new.get('build',{}).get('sha')})")
+
+    old_o, new_o = old.get("objects", {}), new.get("objects", {})
+    for k in sorted(set(old_o) | set(new_o)):
+        if k not in old_o:
+            lines.append(f"ADDED OBJECT {k}: {json.dumps(new_o[k])}")
+        elif k not in new_o:
+            lines.append(f"REMOVED OBJECT {k}")
+        elif old_o[k] != new_o[k]:
+            diffs = [f"{fk}: {old_o[k].get(fk)} -> {new_o[k].get(fk)}" for fk in sorted(set(old_o[k]) | set(new_o[k])) if old_o[k].get(fk) != new_o[k].get(fk)]
+            if diffs:
+                lines.append(f"CHANGED {k}: {', '.join(diffs)}")
+
+    for a in sorted(set(new.get("assets", [])) - set(old.get("assets", []))):
+        lines.append(f"NEW ASSET: {a}")
+    for a in sorted(set(old.get("assets", [])) - set(new.get("assets", []))):
+        lines.append(f"REMOVED ASSET: {a}")
+    for e in sorted(set(new.get("events", [])) - set(old.get("events", []))):
+        lines.append(f"NEW EVENT: {e}")
+    for r in sorted(set(new.get("routes", {})) - set(old.get("routes", {}))):
+        lines.append(f"NEW ROUTE: {r} ({new['routes'][r]})")
+    return lines
+
+def summarize_with_github_ai(diff_lines):
+    token = os.environ.get("GITHUB_TOKEN")
+    if not token or not diff_lines:
+        return None
+    prompt = (
+        "You are a game data miner analyzing patch changes for the zombie survival game OpenZ (openz.fr). "
+        "Summarize these code and stat changes into concise, clear bullet-point patch notes for players. "
+        "Highlight weapon/vehicle buffs or nerfs, new items/vehicles/weapons, new map routes, and unreleased assets:\n\n"
+        + "\n".join(diff_lines[:150])
+    )
+    payload = json.dumps({
+        "model": "gpt-4o-mini",
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": 0.3,
+        "max_tokens": 500
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        "https://azure.com",
+        data=payload,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json"
+        }
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=25) as r:
+            res = json.loads(r.read().decode("utf-8"))
+            return res["choices"][0]["message"]["content"].strip()
+    except Exception as e:
+        return f"(AI summary unavailable: {e})"
+
 def build_site(index_list):
     os.makedirs("docs", exist_ok=True)
     html_out = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>OpenZ Code & Stat Diff Tracker</title>
+<title>OpenZ AI Code & Stat Diff Tracker</title>
 <style>
   * {{ box-sizing: border-box; }}
   body {{ background:#0b0e12; color:#e8e6da; font-family:monospace; max-width:1100px; margin:24px auto; padding:0 16px; }}
@@ -85,8 +134,10 @@ def build_site(index_list):
   .controls {{ display:flex; flex-wrap:wrap; gap:12px; align-items:center; background:#14191f; border:1px solid #26303d; padding:14px; border-radius:6px; margin:16px 0; }}
   select {{ background:#0b0e12; color:#66E8B8; border:1px solid #354454; padding:6px 10px; font-family:monospace; border-radius:4px; }}
   .summary {{ display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px; margin-bottom:16px; }}
-  .stat-box {{ background:#14191f; border:1px solid #26303d; padding:10px; border-radius:6px; }}
+  .stat-box {{ background:#14191f; border:1px solid #26303d; padding:12px; border-radius:6px; }}
   .stat-box b {{ color:#F5C80A; display:block; font-size:11px; margin-bottom:4px; }}
+  .ai-box {{ background:#111916; border:1px solid #2e5948; padding:14px; border-radius:6px; margin-bottom:16px; white-space:pre-wrap; line-height:1.5; }}
+  .ai-box h3 {{ margin:0 0 8px 0; color:#66E8B8; font-size:13px; }}
   table {{ width:100%; border-collapse:collapse; font-size:12px; margin-top:10px; }}
   th, td {{ border:1px solid #26303d; padding:8px; text-align:left; vertical-align:top; word-break:break-word; }}
   th {{ background:#161d24; color:#F5C80A; }}
@@ -97,16 +148,16 @@ def build_site(index_list):
 </style>
 </head>
 <body>
-<h1>OPENZ CODE & STAT DIFF TRACKER</h1>
-<div class="muted">Tracks only client code bundles &amp; definitions (no player telemetry).</div>
+<h1>OPENZ AI CODE & STAT DIFF TRACKER</h1>
+<div class="muted">Tracks client code &amp; stats only, with automatic GitHub AI patch summaries.</div>
 
 <div class="controls">
   <label><b>Base (Old):</b> <select id="sel-a"></select></label>
   <label><b>Target (New):</b> <select id="sel-b"></select></label>
-  <label><input type="checkbox" id="only-diff" checked> Show only differences</label>
 </div>
 
 <div class="summary" id="summary"></div>
+<div class="ai-box" id="ai-box" style="display:none;"><h3>✨ AI PATCH SUMMARY</h3><div id="ai-text"></div></div>
 <div id="output"></div>
 
 <script>
@@ -137,15 +188,12 @@ function diffObj(a, b) {{
       if (diffs.length) rows.push({{ type:'CHANGED STAT', name:k, oldVal:JSON.stringify(oa), newVal:diffs.join(' | ') }});
     }}
   }}
-
   const aAssets = new Set(a.assets || []), bAssets = new Set(b.assets || []);
   for (const x of [...bAssets].sort()) if (!aAssets.has(x)) rows.push({{ type:'NEW ASSET', name:x, oldVal:'—', newVal:x }});
   for (const x of [...aAssets].sort()) if (!bAssets.has(x)) rows.push({{ type:'REMOVED ASSET', name:x, oldVal:x, newVal:'—' }});
-
   const aEv = new Set(a.events || []), bEv = new Set(b.events || []);
   for (const x of [...bEv].sort()) if (!aEv.has(x)) rows.push({{ type:'NEW SOCKET EVENT', name:x, oldVal:'—', newVal:x }});
   for (const x of [...aEv].sort()) if (!bEv.has(x)) rows.push({{ type:'REMOVED SOCKET EVENT', name:x, oldVal:x, newVal:'—' }});
-
   const rKeys = new Set([...Object.keys(a.routes || {{}}), ...Object.keys(b.routes || {{}})]);
   for (const k of [...rKeys].sort()) {{
     const ra = a.routes[k], rb = b.routes[k];
@@ -159,66 +207,68 @@ function diffObj(a, b) {{
 async function compare() {{
   const fileA = document.getElementById('sel-a').value;
   const fileB = document.getElementById('sel-b').value;
-  const [snapA, snapB] = await Promise.all([loadSnap(fileA), loadSnap(fileB)]);
-
-  document.getElementById('summary').innerHTML = `
-    <div class="stat-box"><b>BASE BUILD</b>${{snapA.build.version}} (${{snapA.build.sha}})<br><span class="muted">${{snapA.build.builtAt}}</span></div>
-    <div class="stat-box"><b>TARGET BUILD</b>${{snapB.build.version}} (${{snapB.build.sha}})<br><span class="muted">${{snapB.build.builtAt}}</span></div>
-    <div class="stat-box"><b>BUNDLE SIZE</b>${{(snapA.build.totalBytes/1024).toFixed(0)}} KB → ${{(snapB.build.totalBytes/1024).toFixed(0)}} KB</div>
-    <div class="stat-box"><b>TRACKED OBJECTS</b>${{Object.keys(snapA.objects).length}} → ${{Object.keys(snapB.objects).length}}</div>
-  `;
-
-  const diffs = diffObj(snapA, snapB);
-  const out = document.getElementById('output');
-  if (!diffs.length) {{
-    out.innerHTML = '<div class="stat-box muted">Zero code, stat, asset, or event differences between these two snapshots.</div>';
-    return;
-  }}
-
-  const rowsHtml = diffs.map(d => {{
-    const cls = d.type.startsWith('NEW') || d.type.startsWith('ADDED') ? 'tag-add' : d.type.startsWith('REMOVED') ? 'tag-del' : 'tag-chg';
-    return `<tr><td class="${{cls}}">${{d.type}}</td><td><b>${{d.name}}</b></td><td class="muted">${{d.oldVal}}</td><td>${{d.newVal}}</td></tr>`;
-  }}).join('');
-
-  out.innerHTML = `<table><thead><tr><th>Change</th><th>Entry</th><th>Before</th><th>After / Diff</th></tr></thead><tbody>${{rowsHtml}}</tbody></table>`;
+const [snapA, snapB] = await Promise.all([loadSnap(fileA), loadSnap(fileB)]);
+document.getElementById('summary').innerHTML = <div class="stat-box"><b>BASE BUILD</b>${{snapA.build.version}} (${{snapA.build.sha}})<br><span class="muted">${{snapA.build.builtAt}}</span></div> <div class="stat-box"><b>TARGET BUILD</b>${{snapB.build.version}} (${{snapB.build.sha}})<br><span class="muted">${{snapB.build.builtAt}}</span></div> <div class="stat-box"><b>BUNDLE SIZE</b>${{(snapA.build.totalBytes/1024).toFixed(0)}} KB → ${{(snapB.build.totalBytes/1024).toFixed(0)}} KB</div> <div class="stat-box"><b>TRACKED OBJECTS</b>${{Object.keys(snapA.objects).length}} → ${{Object.keys(snapB.objects).length}}</div>;
+const aiBox = document.getElementById('ai-box');
+const aiText = document.getElementById('ai-text');
+if (snapB.aiSummary) {{
+aiBox.style.display = 'block';
+aiText.textContent = snapB.aiSummary;
+}} else {{
+aiBox.style.display = 'none';
 }}
-
+const diffs = diffObj(snapA, snapB);
+const out = document.getElementById('output');
+if (!diffs.length) {{
+out.innerHTML = 'Zero code, stat, asset, or event differences between these two snapshots.';
+return;
+}}
+const rowsHtml = diffs.map(d => {{
+const cls = d.type.startsWith('NEW') || d.type.startsWith('ADDED') ? 'tag-add' : d.type.startsWith('REMOVED') ? 'tag-del' : 'tag-chg';
+return <tr><td class="${{cls}}">${{d.type}}</td><td><b>${{d.name}}</b></td><td class="muted">${{d.oldVal}}</td><td>${{d.newVal}}</td></tr>;
+}}).join('');
+out.innerHTML = <table><thead><tr><th>Change</th><th>Entry</th><th>Before</th><th>After / Diff</th></tr></thead><tbody>${{rowsHtml}}</tbody></table>;
+}}
 function init() {{
-  const selA = document.getElementById('sel-a');
-  const selB = document.getElementById('sel-b');
-  INDEX.forEach((item, idx) => {{
-    const text = `${{item.date}} — ${{item.version}} (${{item.sha}})${{item.label ? ' [' + item.label + ']' : ''}}`;
-    selA.add(new Option(text, item.file));
-    selB.add(new Option(text, item.file));
-  }});
-  if (INDEX.length >= 2) {{
-    selA.selectedIndex = 1;
-    selB.selectedIndex = 0;
-  }}
-  selA.onchange = compare;
-  selB.onchange = compare;
-  compare();
+const selA = document.getElementById('sel-a');
+const selB = document.getElementById('sel-b');
+INDEX.forEach((item) => {{
+const text = ${{item.date}} — ${{item.version}} (${{item.sha}})${{item.label ? ' [' + item.label + ']' : ''}};
+selA.add(new Option(text, item.file));
+selB.add(new Option(text, item.file));
+}});
+if (INDEX.length >= 2) {{
+selA.selectedIndex = 1;
+selB.selectedIndex = 0;
+}}
+selA.onchange = compare;
+selB.onchange = compare;
+compare();
 }}
 init();
-</script>
-</body>
-</html>"""
-    with open("docs/index.html", "w", encoding="utf-8") as f:
-        f.write(html_out)
 
+
+"""
+with open("docs/index.html", "w", encoding="utf-8") as f:
+f.write(html_out)
 def main():
-    label = sys.argv[1].strip() if len(sys.argv) > 1 else ""
-    os.makedirs("data/snapshots", exist_ok=True)
-    idx_path = "data/index.json"
-    index_list = json.load(open(idx_path, encoding="utf-8")) if os.path.exists(idx_path) else []
-
-    snap = parse_code()
-    now = datetime.now(timezone.utc)
-    stamp = now.strftime("%Y-%m-%d_%H%M%S")
-    sha = snap["build"].get("sha", "unknown")
-    fname = f"{stamp}_{sha}.json"
-
-    with open(f"data/snapshots/{fname}", "w", encoding="utf-8") as f:
+label = sys.argv[1].strip() if len(sys.argv) > 1 else ""
+os.makedirs("data/snapshots", exist_ok=True)
+idx_path = "data/index.json"
+index_list = json.load(open(idx_path, encoding="utf-8")) if os.path.exists(idx_path) else []
+snap = parse_code()
+if index_list:
+prev_file = os.path.join("data/snapshots", index_list[0]["file"])
+if os.path.exists(prev_file):
+old_snap = json.load(open(prev_file, encoding="utf-8"))
+diff_lines = compute_diff_summary(old_snap, snap)
+if diff_lines:
+snap["aiSummary"] = summarize_with_github_ai(diff_lines)
+now = datetime.now(timezone.utc)
+stamp = now.strftime("%Y-%m-%d_%H%M%S")
+sha = snap["build"].get("sha", "unknown")
+fname = f"{stamp}_{sha}.json"
+with open(f"data/snapshots/{fname}", "w", encoding="utf-8") as f:
 json.dump(snap, f, indent=2)
 index_list.insert(0, {
 "file": fname,
