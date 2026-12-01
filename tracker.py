@@ -249,36 +249,46 @@ init();
 
 
 """
-with open("docs/index.html", "w", encoding="utf-8") as f:
-f.write(html_out)
+    with open("docs/index.html", "w", encoding="utf-8") as f:
+        f.write(html_out)
+
 def main():
-label = sys.argv[1].strip() if len(sys.argv) > 1 else ""
-os.makedirs("data/snapshots", exist_ok=True)
-idx_path = "data/index.json"
-index_list = json.load(open(idx_path, encoding="utf-8")) if os.path.exists(idx_path) else []
-snap = parse_code()
-if index_list:
-prev_file = os.path.join("data/snapshots", index_list[0]["file"])
-if os.path.exists(prev_file):
-old_snap = json.load(open(prev_file, encoding="utf-8"))
-diff_lines = compute_diff_summary(old_snap, snap)
-if diff_lines:
-snap["aiSummary"] = summarize_with_github_ai(diff_lines)
-now = datetime.now(timezone.utc)
-stamp = now.strftime("%Y-%m-%d_%H%M%S")
-sha = snap["build"].get("sha", "unknown")
-fname = f"{stamp}_{sha}.json"
-with open(f"data/snapshots/{fname}", "w", encoding="utf-8") as f:
-json.dump(snap, f, indent=2)
-index_list.insert(0, {
-"file": fname,
-"date": now.strftime("%Y-%m-%d %H:%M UTC"),
-"version": snap["build"].get("version", "?"),
-"sha": sha,
-"label": label
-})
-with open(idx_path, "w", encoding="utf-8") as f:
-json.dump(index_list, f, indent=2)
-build_site(index_list)
+    label = sys.argv[1].strip() if len(sys.argv) > 1 else ""
+    os.makedirs("data/snapshots", exist_ok=True)
+    idx_path = "data/index.json"
+    index_list = json.load(open(idx_path, encoding="utf-8")) if os.path.exists(idx_path) else []
+
+    snap = parse_code()
+    if index_list:
+        prev_file = os.path.join("data/snapshots", index_list[0]["file"])
+        if os.path.exists(prev_file):
+            old_snap = json.load(open(prev_file, encoding="utf-8"))
+            diff_lines = compute_diff_summary(old_snap, snap)
+            if diff_lines:
+                snap["aiSummary"] = summarize_with_github_ai(diff_lines)
+
+    now = datetime.now(timezone.utc)
+    stamp = now.strftime("%Y-%m-%d_%H%M%S")
+    sha = snap["build"].get("sha", "unknown")
+    fname = f"{stamp}_{sha}.json"
+
+    with open(f"data/snapshots/{fname}", "w", encoding="utf-8") as f:
+        json.dump(snap, f, indent=2)
+
+    index_list.insert(0, {
+        "file": fname,
+        "date": now.strftime("%Y-%m-%d %H:%M UTC"),
+        "version": snap["build"].get("version", "?"),
+        "sha": sha,
+        "label": label
+    })
+    with open(idx_path, "w", encoding="utf-8") as f:
+        json.dump(index_list, f, indent=2)
+
+    build_site(index_list)
+
+if __name__ == "__main__":
+    main()
+
 if name == "main":
 main()
