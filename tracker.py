@@ -121,7 +121,6 @@ def summarize_with_github_ai(diff_lines):
         return f"(AI summary unavailable: {e})"
 
 def build_site(index_list):
-    os.makedirs("docs", exist_ok=True)
     html_out = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -166,7 +165,7 @@ const cache = {{}};
 
 async function loadSnap(file) {{
   if (!cache[file]) {{
-    const res = await fetch('../data/snapshots/' + file);
+    const res = await fetch('data/snapshots/' + file);
     cache[file] = await res.json();
   }}
   return cache[file];
@@ -207,49 +206,59 @@ function diffObj(a, b) {{
 async function compare() {{
   const fileA = document.getElementById('sel-a').value;
   const fileB = document.getElementById('sel-b').value;
-const [snapA, snapB] = await Promise.all([loadSnap(fileA), loadSnap(fileB)]);
-document.getElementById('summary').innerHTML = <div class="stat-box"><b>BASE BUILD</b>${{snapA.build.version}} (${{snapA.build.sha}})<br><span class="muted">${{snapA.build.builtAt}}</span></div> <div class="stat-box"><b>TARGET BUILD</b>${{snapB.build.version}} (${{snapB.build.sha}})<br><span class="muted">${{snapB.build.builtAt}}</span></div> <div class="stat-box"><b>BUNDLE SIZE</b>${{(snapA.build.totalBytes/1024).toFixed(0)}} KB → ${{(snapB.build.totalBytes/1024).toFixed(0)}} KB</div> <div class="stat-box"><b>TRACKED OBJECTS</b>${{Object.keys(snapA.objects).length}} → ${{Object.keys(snapB.objects).length}}</div>;
-const aiBox = document.getElementById('ai-box');
-const aiText = document.getElementById('ai-text');
-if (snapB.aiSummary) {{
-aiBox.style.display = 'block';
-aiText.textContent = snapB.aiSummary;
-}} else {{
-aiBox.style.display = 'none';
+  const [snapA, snapB] = await Promise.all([loadSnap(fileA), loadSnap(fileB)]);
+
+  document.getElementById('summary').innerHTML = `
+    <div class="stat-box"><b>BASE BUILD</b>${{snapA.build.version}} (${{snapA.build.sha}})<br><span class="muted">${{snapA.build.builtAt}}</span></div>
+    <div class="stat-box"><b>TARGET BUILD</b>${{snapB.build.version}} (${{snapB.build.sha}})<br><span class="muted">${{snapB.build.builtAt}}</span></div>
+    <div class="stat-box"><b>BUNDLE SIZE</b>${{(snapA.build.totalBytes/1024).toFixed(0)}} KB → ${{(snapB.build.totalBytes/1024).toFixed(0)}} KB</div>
+    <div class="stat-box"><b>TRACKED OBJECTS</b>${{Object.keys(snapA.objects).length}} → ${{Object.keys(snapB.objects).length}}</div>
+  `;
+
+  const aiBox = document.getElementById('ai-box');
+  const aiText = document.getElementById('ai-text');
+  if (snapB.aiSummary) {{
+    aiBox.style.display = 'block';
+    aiText.textContent = snapB.aiSummary;
+  }} else {{
+    aiBox.style.display = 'none';
+  }}
+
+  const diffs = diffObj(snapA, snapB);
+  const out = document.getElementById('output');
+  if (!diffs.length) {{
+    out.innerHTML = '<div class="stat-box muted">Zero code, stat, asset, or event differences between these two snapshots.</div>';
+    return;
+  }}
+
+  const rowsHtml = diffs.map(d => {{
+    const cls = d.type.startsWith('NEW') || d.type.startsWith('ADDED') ? 'tag-add' : d.type.startsWith('REMOVED') ? 'tag-del' : 'tag-chg';
+    return `<tr><td class="${{cls}}">${{d.type}}</td><td><b>${{d.name}}</b></td><td class="muted">${{d.oldVal}}</td><td>${{d.newVal}}</td></tr>`;
+  }}).join('');
+  out.innerHTML = `<table><thead><tr><th>Change</th><th>Entry</th><th>Before</th><th>After / Diff</th></tr></thead><tbody>${{rowsHtml}}</tbody></table>`;
 }}
-const diffs = diffObj(snapA, snapB);
-const out = document.getElementById('output');
-if (!diffs.length) {{
-out.innerHTML = 'Zero code, stat, asset, or event differences between these two snapshots.';
-return;
-}}
-const rowsHtml = diffs.map(d => {{
-const cls = d.type.startsWith('NEW') || d.type.startsWith('ADDED') ? 'tag-add' : d.type.startsWith('REMOVED') ? 'tag-del' : 'tag-chg';
-return <tr><td class="${{cls}}">${{d.type}}</td><td><b>${{d.name}}</b></td><td class="muted">${{d.oldVal}}</td><td>${{d.newVal}}</td></tr>;
-}}).join('');
-out.innerHTML = <table><thead><tr><th>Change</th><th>Entry</th><th>Before</th><th>After / Diff</th></tr></thead><tbody>${{rowsHtml}}</tbody></table>;
-}}
+
 function init() {{
-const selA = document.getElementById('sel-a');
-const selB = document.getElementById('sel-b');
-INDEX.forEach((item) => {{
-const text = ${{item.date}} — ${{item.version}} (${{item.sha}})${{item.label ? ' [' + item.label + ']' : ''}};
-selA.add(new Option(text, item.file));
-selB.add(new Option(text, item.file));
-}});
-if (INDEX.length >= 2) {{
-selA.selectedIndex = 1;
-selB.selectedIndex = 0;
-}}
-selA.onchange = compare;
-selB.onchange = compare;
-compare();
+  const selA = document.getElementById('sel-a');
+  const selB = document.getElementById('sel-b');
+  INDEX.forEach((item) => {{
+    const text = `${{item.date}} — ${{item.version}} (${{item.sha}})${{item.label ? ' [' + item.label + ']' : ''}}`;
+    selA.add(new Option(text, item.file));
+    selB.add(new Option(text, item.file));
+  }});
+  if (INDEX.length >= 2) {{
+    selA.selectedIndex = 1;
+    selB.selectedIndex = 0;
+  }}
+  selA.onchange = compare;
+  selB.onchange = compare;
+  compare();
 }}
 init();
-
-
-"""
-    with open("docs/index.html", "w", encoding="utf-8") as f:
+</script>
+</body>
+</html>"""
+    with open("index.html", "w", encoding="utf-8") as f:
         f.write(html_out)
 
 def main():
@@ -289,4 +298,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
