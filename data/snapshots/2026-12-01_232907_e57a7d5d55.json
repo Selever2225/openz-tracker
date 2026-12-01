@@ -125,7 +125,7 @@
     "sandbag": {
       "kind": "sandbag",
       "label": "Sandbag wall",
-      "maxIntegrity": "1400",
+      "maxIntegrity": "9999",
       "heightM": "1.1",
       "seeThrough": "!0"
     },
