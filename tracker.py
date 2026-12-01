@@ -121,7 +121,7 @@ def summarize_with_github_ai(diff_lines):
         with urllib.request.urlopen(req, timeout=25) as r:
             raw = r.read().decode("utf-8", errors="replace").strip()
             if not raw:
-                return f"(AI summary unavailable: HTTP {r.status} empty response)"
+                return f"(AI summary unavailable: HTTP {r.status} empty response - check models: read permission)"
             res = json.loads(raw)
             return res["choices"][0]["message"]["content"].strip()
     except urllib.error.HTTPError as e:
@@ -129,6 +129,7 @@ def summarize_with_github_ai(diff_lines):
         return f"(AI summary unavailable: HTTP {e.code} {e.reason} - {err_body})"
     except Exception as e:
         return f"(AI summary unavailable: {e})"
+
 
 
 
