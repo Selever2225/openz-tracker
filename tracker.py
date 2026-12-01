@@ -99,7 +99,7 @@ def summarize_with_github_ai(diff_lines):
         "Highlight weapon/vehicle buffs or nerfs, new items/vehicles/weapons, new map routes, and unreleased assets:\n\n"
         + "\n".join(diff_lines[:150])
     )
-      payload = json.dumps({
+    payload = json.dumps({
         "model": "openai/gpt-4o-mini",
         "messages": [{"role": "user", "content": prompt}],
         "temperature": 0.3,
@@ -119,6 +119,7 @@ def summarize_with_github_ai(diff_lines):
             return res["choices"][0]["message"]["content"].strip()
     except Exception as e:
         return f"(AI summary unavailable: {e})"
+
 
 
 def build_site(index_list):
