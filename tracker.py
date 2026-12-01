@@ -100,12 +100,12 @@ def summarize_with_github_ai(diff_lines):
         + "\n".join(diff_lines[:150])
     )
     payload = json.dumps({
-        "model": "gpt-4o-mini",
+        "model": "openai/gpt-4o-mini",
         "messages": [{"role": "user", "content": prompt}],
         "temperature": 0.3,
         "max_tokens": 500
     }).encode("utf-8")
-    api_url = "".join(["https://", "models.", "inference.", "ai.", "azure.", "com/", "chat/", "completions"])
+    api_url = "".join(["https://", "models.", "github.", "ai/", "inference/", "chat/", "completions"])
     req = urllib.request.Request(
         api_url,
         data=payload,
