@@ -1,0 +1,24 @@
+name: Weekly OpenZ Bundle Diff
+on:
+  schedule:
+    - cron: '0 12 * * 0' # Runs automatically every Sunday at 12:00 UTC
+  workflow_dispatch:      # Adds a manual "Run workflow" button in GitHub
+
+permissions:
+  contents: write
+
+jobs:
+  track:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python tracker.py
+      - run: |
+          git config user.name "openz-tracker-bot"
+          git config user.email "bot@://github.com"
+          git add data/ docs/
+          git diff --staged --quiet || git commit -m "Update OpenZ diff snapshot"
+          git push
