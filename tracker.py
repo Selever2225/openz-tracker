@@ -99,14 +99,14 @@ def summarize_with_github_ai(diff_lines):
         "Highlight weapon/vehicle buffs or nerfs, new items/vehicles/weapons, new map routes, and unreleased assets:\n\n"
         + "\n".join(diff_lines[:150])
     )
-    payload = json.dumps({
-        "model": "gpt-4o-mini",
+      payload = json.dumps({
+        "model": "openai/gpt-4o-mini",
         "messages": [{"role": "user", "content": prompt}],
         "temperature": 0.3,
         "max_tokens": 500
     }).encode("utf-8")
     req = urllib.request.Request(
-        "https://azure.com",
+        "https://github.ai",
         data=payload,
         headers={
             "Authorization": f"Bearer {token}",
@@ -119,6 +119,7 @@ def summarize_with_github_ai(diff_lines):
             return res["choices"][0]["message"]["content"].strip()
     except Exception as e:
         return f"(AI summary unavailable: {e})"
+
 
 def build_site(index_list):
     html_out = f"""<!DOCTYPE html>
