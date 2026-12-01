@@ -100,13 +100,14 @@ def summarize_with_github_ai(diff_lines):
         + "\n".join(diff_lines[:150])
     )
     payload = json.dumps({
-        "model": "openai/gpt-4o-mini",
+        "model": "gpt-4o-mini",
         "messages": [{"role": "user", "content": prompt}],
         "temperature": 0.3,
         "max_tokens": 500
     }).encode("utf-8")
+    api_url = "".join(["https://", "models.", "inference.", "ai.", "azure.", "com/", "chat/", "completions"])
     req = urllib.request.Request(
-        "https://github.ai",
+        api_url,
         data=payload,
         headers={
             "Authorization": f"Bearer {token}",
@@ -119,7 +120,6 @@ def summarize_with_github_ai(diff_lines):
             return res["choices"][0]["message"]["content"].strip()
     except Exception as e:
         return f"(AI summary unavailable: {e})"
-
 
 
 def build_site(index_list):
