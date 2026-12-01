@@ -110,16 +110,25 @@ def summarize_with_github_ai(diff_lines):
         api_url,
         data=payload,
         headers={
+            "Accept": "application/vnd.github+json",
             "Authorization": f"Bearer {token}",
+            "X-GitHub-Api-Version": "2022-11-28",
             "Content-Type": "application/json"
         }
     )
     try:
         with urllib.request.urlopen(req, timeout=25) as r:
-            res = json.loads(r.read().decode("utf-8"))
+            raw = r.read().decode("utf-8", errors="replace").strip()
+            if not raw:
+                return f"(AI summary unavailable: HTTP {r.status} empty response)"
+            res = json.loads(raw)
             return res["choices"][0]["message"]["content"].strip()
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="replace")[:300]
+        return f"(AI summary unavailable: HTTP {e.code} {e.reason} - {err_body})"
     except Exception as e:
         return f"(AI summary unavailable: {e})"
+
 
 
 def build_site(index_list):
