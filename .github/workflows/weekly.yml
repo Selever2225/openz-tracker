@@ -1,19 +1,8 @@
----
-
-### Step 2: Verify `.github/workflows/track.yml`
-Make sure your **`.github/workflows/track.yml`** has `models: read` under `permissions:` and `GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}` under `env:`:
-
-```yaml
 name: OpenZ Code Snapshot & Diff
 on:
   schedule:
     - cron: '0 12 * * 0'
   workflow_dispatch:
-    inputs:
-      label:
-        description: 'Optional snapshot label (e.g. pre-patch, v0.3-test)'
-        required: false
-        default: ''
 
 permissions:
   contents: write
@@ -30,11 +19,11 @@ jobs:
       - name: Capture code snapshot & AI summary
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python tracker.py "${{ github.event.inputs.label }}"
+        run: python tracker.py
       - name: Save snapshot & publish site
         run: |
           git config user.name "openz-code-tracker"
-          git config user.email "bot@users.noreply.github.com"
+          git config user.email "bot@://github.com"
           git add data/ docs/
-          git commit -m "Snapshot: ${{ github.event.inputs.label || 'scheduled' }}"
+          git diff --staged --quiet || git commit -m "Update OpenZ code snapshot"
           git push
