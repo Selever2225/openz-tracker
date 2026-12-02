@@ -286,8 +286,10 @@ def main():
         if os.path.exists(prev_file):
             old_snap = json.load(open(prev_file, encoding="utf-8"))
             diff_lines = compute_diff_summary(old_snap, snap)
-            if diff_lines:
-                snap["aiSummary"] = summarize_with_github_ai(diff_lines)
+            if not diff_lines and old_snap.get("build", {}).get("totalBytes") == snap.get("build", {}).get("totalBytes"):
+                print("No changes detected since last snapshot. Skipping save.")
+                build_site(index_list)
+                return
 
     now = datetime.now(timezone.utc)
     stamp = now.strftime("%Y-%m-%d_%H%M%S")
