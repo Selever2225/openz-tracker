@@ -1,7 +1,7 @@
 name: OpenZ Code Snapshot & Diff
 on:
   schedule:
-    - cron: '0 12 * * 0'
+    - cron: '0 12 * * *'
   workflow_dispatch:
 
 permissions:
